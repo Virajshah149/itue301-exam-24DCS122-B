@@ -1,4 +1,5 @@
 const express = require('express');
+const Hub = require('../models/Hub');
 const authGuard = require('../middleware/authGuard');
 const authorize = require('../middleware/authorize');
 
@@ -7,10 +8,10 @@ const router = express.Router();
 // GET /api/v1/hubs (Public)
 router.get('/', async (req, res, next) => {
   try {
+    const hubs = await Hub.find().sort({ name: 1 });
     return res.status(200).json({
       success: true,
-      message: 'Hubs endpoint ready (MongoDB & caching will be connected in Phases 4 & 7).',
-      data: [],
+      data: hubs,
     });
   } catch (err) {
     next(err);
@@ -20,9 +21,20 @@ router.get('/', async (req, res, next) => {
 // PATCH /api/v1/hubs/:id (Agent only)
 router.patch('/:id', authGuard, authorize('agent'), async (req, res, next) => {
   try {
+    const hub = await Hub.findById(req.params.id);
+    if (!hub) {
+      return res.status(404).json({
+        success: false,
+        message: 'Hub not found.',
+      });
+    }
+
+    hub.isOperational = !hub.isOperational;
+    await hub.save();
+
     return res.status(200).json({
       success: true,
-      message: `Hub ${req.params.id} update endpoint ready (MongoDB will be connected in Phase 4).`,
+      data: hub,
     });
   } catch (err) {
     next(err);

@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const Customer = require('../models/Customer');
 
 const router = express.Router();
 
@@ -9,32 +10,33 @@ router.post('/register', async (req, res, next) => {
   try {
     const { name, email, password, phone } = req.body;
 
-    if (!name || !email || !password) {
+    if (!password || password.length < 6) {
       return res.status(400).json({
         success: false,
-        message: 'name, email, and password are required.',
+        message: 'Password is required and must be at least 6 characters.',
       });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Role is always assigned as 'customer', ignoring any role sent by client
-    const newCustomer = {
+    // Always assign role: 'customer', ignoring any role sent by client
+    const customer = await Customer.create({
       name,
-      email: email.toLowerCase(),
-      phone: phone || '',
+      email,
+      password: hashedPassword,
+      phone,
       role: 'customer',
-      passwordHashPreview: Boolean(hashedPassword),
-    };
+    });
 
     return res.status(201).json({
       success: true,
-      message: 'Register endpoint ready (MongoDB persistence will be connected in Phase 4).',
+      message: 'Customer registered successfully.',
       data: {
-        name: newCustomer.name,
-        email: newCustomer.email,
-        phone: newCustomer.phone,
-        role: newCustomer.role,
+        id: customer._id,
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        role: customer.role,
       },
     });
   } catch (err) {
@@ -50,25 +52,40 @@ router.post('/login', async (req, res, next) => {
     if (!email || !password) {
       return res.status(400).json({
         success: false,
-        message: 'email and password are required.',
+        message: 'Email and password are required.',
       });
     }
 
-    // Placeholder token for Phase 3 testing; MongoDB user lookup & bcrypt.compare wired in Phase 4
+    const customer = await Customer.findOne({ email: email.toLowerCase() }).select('+password');
+    if (!customer) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid email or password.',
+      });
+    }
+
+    const isMatch = await bcrypt.compare(password, customer.password);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid email or password.',
+      });
+    }
+
     const token = jwt.sign(
-      { id: 'phase3-demo-id', role: 'customer' },
+      { id: customer._id, role: customer.role },
       process.env.JWT_SECRET,
       { expiresIn: '1h' }
     );
 
     return res.status(200).json({
       success: true,
-      message: 'Login endpoint ready (MongoDB verification will be connected in Phase 4).',
       token,
       customer: {
-        id: 'phase3-demo-id',
-        email: email.toLowerCase(),
-        role: 'customer',
+        id: customer._id,
+        name: customer.name,
+        email: customer.email,
+        role: customer.role,
       },
     });
   } catch (err) {
