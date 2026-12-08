@@ -31,3 +31,11 @@ cp .env.example .env
 npm install
 npm run dev
 ```
+
+## Bundle Size Comparison (Task 2 – Lazy Loading)
+
+| Build | Main JS Bundle | Separate `AgentPanel` Chunk |
+| --- | --- | --- |
+| Before `React.lazy` | `270.77 kB` (gzip: `85.16 kB`) | None (bundled in main) |
+| After `React.lazy` | `270.95 kB` (gzip: `85.68 kB`) | `1.87 kB` (gzip: `0.87 kB`) |
+
