@@ -1,18 +1,44 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-const DEMO_HUBS = [
-  { _id: 'hub1', name: 'Ahmedabad Central Hub', city: 'Ahmedabad' },
-  { _id: 'hub2', name: 'Vadodara Express Hub', city: 'Vadodara' },
-];
+const API_URL = import.meta.env.VITE_API_URL;
 
 function BookParcelPage() {
-  const [originHubId, setOriginHubId] = useState(DEMO_HUBS[0]._id);
+  const [hubs, setHubs] = useState([]);
+  const [originHubId, setOriginHubId] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
   const [weightKg, setWeightKg] = useState('1');
   const [serviceType, setServiceType] = useState('standard');
-  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [bookedTrackingId, setBookedTrackingId] = useState('');
 
-  // Derived during render (not stored in a separate state variable)
+  const { token, logout } = useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    async function fetchHubs() {
+      try {
+        const res = await fetch(`${API_URL}/api/v1/hubs`);
+        const data = await res.json();
+        if (res.ok && data.data) {
+          setHubs(data.data);
+          const firstOperational = data.data.find((h) => h.isOperational);
+          if (firstOperational) {
+            setOriginHubId(firstOperational._id);
+          } else if (data.data.length > 0) {
+            setOriginHubId(data.data[0]._id);
+          }
+        }
+      } catch (err) {
+        setError('Unable to load hubs.');
+      }
+    }
+    fetchHubs();
+  }, []);
+
+  // Derived during render
   const numericWeight = parseFloat(weightKg) || 0;
   const baseCharge = 50 + 20 * numericWeight;
   const estimatedCharge =
@@ -20,9 +46,47 @@ function BookParcelPage() {
       ? Math.round(serviceType === 'express' ? baseCharge * 1.5 : baseCharge)
       : 0;
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    setMessage(`Parcel booked (Demo)! Estimated charge: ₹${estimatedCharge}`);
+    setError('');
+    setBookedTrackingId('');
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API_URL}/api/v1/parcels`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          originHubId,
+          destinationCity,
+          weightKg: Number(weightKg),
+          serviceType,
+        }),
+      });
+
+      if (res.status === 401) {
+        logout();
+        navigate('/');
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.message || 'Failed to book parcel.');
+        return;
+      }
+
+      setBookedTrackingId(data.data.trackingId);
+      setDestinationCity('');
+      setWeightKg('1');
+    } catch (err) {
+      setError('Unable to connect to the server.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -31,7 +95,12 @@ function BookParcelPage() {
         <h2>Book a Parcel</h2>
         <p className="subtitle">Fill in shipment details to calculate charges and book.</p>
 
-        {message && <div className="alert alert-success">{message}</div>}
+        {error && <div className="alert alert-error">{error}</div>}
+        {bookedTrackingId && (
+          <div className="alert alert-success">
+            Parcel booked successfully! Your Tracking ID: <strong>{bookedTrackingId}</strong>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="form">
           <div className="form-group">
@@ -39,10 +108,11 @@ function BookParcelPage() {
             <select
               value={originHubId}
               onChange={(e) => setOriginHubId(e.target.value)}
+              required
             >
-              {DEMO_HUBS.map((hub) => (
+              {hubs.map((hub) => (
                 <option key={hub._id} value={hub._id}>
-                  {hub.name} ({hub.city})
+                  {hub.name} ({hub.city}) {hub.isOperational ? '' : '[Closed]'}
                 </option>
               ))}
             </select>
@@ -87,8 +157,8 @@ function BookParcelPage() {
             Estimated charge: <strong>₹{estimatedCharge}</strong>
           </div>
 
-          <button type="submit" className="btn-primary">
-            Book Parcel
+          <button type="submit" className="btn-primary" disabled={loading}>
+            {loading ? 'Booking...' : 'Book Parcel'}
           </button>
         </form>
       </div>

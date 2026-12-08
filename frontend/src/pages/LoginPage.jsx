@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 function LoginPage() {
   const [isRegister, setIsRegister] = useState(false);
   const [name, setName] = useState('');
@@ -9,26 +11,53 @@ function LoginPage() {
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    setSuccessMsg('');
+    setLoading(true);
 
-    if (!email || !password || (isRegister && !name)) {
-      setError('Please fill in all required fields.');
-      return;
+    try {
+      const endpoint = isRegister ? '/api/v1/auth/register' : '/api/v1/auth/login';
+      const body = isRegister
+        ? { name, email, password, phone }
+        : { email, password };
+
+      const response = await fetch(`${API_URL}${endpoint}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.message || 'Authentication failed.');
+        return;
+      }
+
+      if (isRegister) {
+        setSuccessMsg('Registration successful! Please login.');
+        setIsRegister(false);
+        setPassword('');
+      } else {
+        login(data.customer, data.token);
+        if (data.customer.role === 'agent') {
+          navigate('/agent');
+        } else {
+          navigate('/my-parcels');
+        }
+      }
+    } catch (err) {
+      setError('Unable to connect to the server.');
+    } finally {
+      setLoading(false);
     }
-
-    // Demo login for Phase 2 UI testing (replaced with real API in Phase 5)
-    const demoUser = {
-      name: isRegister ? name : email.split('@')[0],
-      email,
-      role: email.toLowerCase().includes('agent') ? 'agent' : 'customer',
-    };
-    login(demoUser, 'demo-jwt-token');
-    navigate('/my-parcels');
   }
 
   return (
@@ -38,6 +67,7 @@ function LoginPage() {
         <p className="subtitle">Fast, reliable regional courier booking &amp; tracking</p>
 
         {error && <div className="alert alert-error">{error}</div>}
+        {successMsg && <div className="alert alert-success">{successMsg}</div>}
 
         <form onSubmit={handleSubmit} className="form">
           {isRegister && (
@@ -86,8 +116,8 @@ function LoginPage() {
             />
           </div>
 
-          <button type="submit" className="btn-primary">
-            {isRegister ? 'Register' : 'Login'}
+          <button type="submit" className="btn-primary" disabled={loading}>
+            {loading ? 'Please wait...' : isRegister ? 'Register' : 'Login'}
           </button>
         </form>
 
@@ -99,6 +129,7 @@ function LoginPage() {
             onClick={() => {
               setIsRegister(!isRegister);
               setError('');
+              setSuccessMsg('');
             }}
           >
             {isRegister ? 'Login here' : 'Register here'}
